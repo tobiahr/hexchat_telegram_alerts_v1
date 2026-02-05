@@ -1,0 +1,72 @@
+import hexchat
+import subprocess
+import re
+
+# Define pattern for the specific quit reason
+QUIT_REASON_PATTERN = re.compile(
+    r'.*\.net \*\.split',
+    re.IGNORECASE
+)
+
+__module_name__ = 'telegram_alerts'
+__module_version__ = '1.0'
+__module_description__ = 'Alerts on mentions and Gatekeeper quits via Telegram'
+
+# --- CONFIGURATION ---
+# Get these from @BotFather and @userinfobot on Telegram
+TELEGRAM_BOT_TOKEN = 'YOUR_BOT_TOKEN_HERE'
+TELEGRAM_CHAT_ID = 'YOUR_CHAT_ID_HERE'
+
+# --- HELPER FUNCTIONS ---
+
+def send_telegram_message(message):
+    """Sends an alert message to a Telegram Bot."""
+    url = f'https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage'
+    
+    curl_cmd = [
+        'curl', '-s',
+        '--data-urlencode', f'chat_id={TELEGRAM_CHAT_ID}',
+        '--data-urlencode', f'text={message}',
+        '--data-urlencode', 'parse_mode=Markdown',
+        url
+    ]
+    # Running in background to prevent HexChat from freezing during the API call
+    subprocess.Popen(curl_cmd)
+
+def callback_mention_or_pm(word, wordeol, userdata):
+    """Triggers when your nick is highlighted or you get a PM."""
+    channel = hexchat.get_info('channel')
+    nick = word[0]
+    msg_content = word[1]
+    
+    if channel == nick:
+        channel = 'Private'
+        
+    # Formatting with a bit of Markdown for Telegram readability
+    alert_text = f'*IRC Alert ({channel})*\n*{nick}*: {msg_content}'
+    send_telegram_message(alert_text)
+    return hexchat.EAT_NONE
+
+def callback_quit_pattern(word, wordeol, userdata):
+    """Triggers on user quit events, filtered for Gatekeeper splits."""
+    nick = word[0]
+    reason = word[1]
+
+    if nick == "Gatekeeper" and QUIT_REASON_PATTERN.search(reason):
+        message = f'⚠️ *[QUIT MATCH]* {nick} has quit\n*Reason*: {reason}'
+        send_telegram_message(message)
+
+    return hexchat.EAT_NONE
+
+# --- HOOKS ---
+
+# 1. Alert on Mentions (Highlights) and Private Messages
+hexchat.hook_print("Channel Msg Hilight", callback_mention_or_pm)
+hexchat.hook_print("Channel Action Hilight", callback_mention_or_pm)
+hexchat.hook_print("Private Message to Dialog", callback_mention_or_pm)
+hexchat.hook_print("Private Action to Dialog", callback_mention_or_pm)
+
+# 2. Alert on Gatekeeper quitting
+hexchat.hook_print("Quit", callback_quit_pattern)
+
+hexchat.prnt('Telegram alert plugin loaded: Monitoring mentions and Gatekeeper.')
